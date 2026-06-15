@@ -29,6 +29,8 @@
 #define ADC_RAW_MAX                 4095U
 #define LED_PWM_DUTY_MAX            ((1UL << 12U) - 1UL)
 #define MOTOR_PWM_DUTY_MAX          ((1UL << 10U) - 1UL)
+#define MOTOR_OFF_ADC_THRESHOLD     80U
+#define MOTOR_START_DUTY            ((MOTOR_PWM_DUTY_MAX * 45U) / 100U)
 #define LOOP_DELAY_MS               20U
 #define LOG_INTERVAL_MS             1000U
 #define LOG_INTERVAL_CYCLES         (LOG_INTERVAL_MS / LOOP_DELAY_MS)
@@ -128,6 +130,23 @@ static uint32_t adc_raw_to_pwm_duty(uint32_t adc_raw, uint32_t duty_max)
     return (uint32_t)scaled_duty;
 }
 
+static uint32_t adc_raw_to_motor_duty(uint32_t adc_raw)
+{
+    uint32_t motor_duty = 0U;
+
+    if (adc_raw > MOTOR_OFF_ADC_THRESHOLD) {
+        uint64_t scaled_duty = (uint64_t)(adc_raw - MOTOR_OFF_ADC_THRESHOLD);
+        uint64_t duty_range = (uint64_t)(MOTOR_PWM_DUTY_MAX - MOTOR_START_DUTY);
+        uint64_t adc_range = (uint64_t)(ADC_RAW_MAX - MOTOR_OFF_ADC_THRESHOLD);
+
+        scaled_duty *= duty_range;
+        scaled_duty /= adc_range;
+        motor_duty = MOTOR_START_DUTY + (uint32_t)scaled_duty;
+    }
+
+    return motor_duty;
+}
+
 static void set_pwm_duty(ledc_channel_t channel, uint32_t duty)
 {
     halt_on_error(ledc_set_duty(PWM_MODE, channel, duty));
@@ -163,7 +182,7 @@ void app_main(void)
         if (read_result == ESP_OK) {
             uint32_t adc_raw = clamp_adc_raw(raw_value);
             uint32_t led_duty = adc_raw_to_pwm_duty(adc_raw, LED_PWM_DUTY_MAX);
-            uint32_t motor_duty = adc_raw_to_pwm_duty(adc_raw, MOTOR_PWM_DUTY_MAX);
+            uint32_t motor_duty = adc_raw_to_motor_duty(adc_raw);
 
             set_pwm_duty(LED_PWM_CHANNEL, led_duty);
             set_pwm_duty(MOTOR_PWM_CHANNEL, motor_duty);
